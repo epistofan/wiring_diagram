@@ -37,7 +37,7 @@ button:disabled{opacity:.4;cursor:default}
 button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
 .bomg{cursor:move} .bomg .bg{fill:var(--sheet)}
 .bt{fill:none;stroke:var(--ink);stroke-width:1} .bt.o{stroke-width:2}
-.lbl.bth{font-size:11px;font-weight:600}
+.lbl.bth{font-size:12px;font-weight:600}
 .pal{align-items:center}
 .pm{position:relative}
 .pmb[aria-expanded="true"]{border-color:var(--accent);color:var(--accent)}
@@ -60,8 +60,8 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 290px;gap:10px}
 .tab.add{color:var(--muted);border-style:dashed}
 .tab.dragging{opacity:.45}
 .tab.drop-l{box-shadow:inset 3px 0 0 var(--pin)} .tab.drop-r{box-shadow:inset -3px 0 0 var(--pin)}
-.lbl.xr{fill:var(--accent);font-size:10px}
-.lbl.tn{fill:var(--muted);font-size:9px}
+.lbl.xr{fill:var(--accent);font-size:12px}
+.lbl.tn{fill:var(--muted);font-size:11px}
 .lbl.nm{font-weight:600}
 .tiph{fill:var(--sheet);stroke:var(--accent);stroke-width:2;cursor:move}
 .rszh{fill:var(--sheet);stroke:var(--accent);stroke-width:2;cursor:nwse-resize}
@@ -99,8 +99,8 @@ kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-r
 .comp .hit{fill:transparent;stroke:none;cursor:move}
 .comp .hit.fr{fill:none;stroke:transparent;stroke-width:14;pointer-events:stroke}
 .sym .thin{stroke-width:var(--thin,1px)}
-.lbl{font-family:var(--mono);font-size:12px;fill:var(--ink);pointer-events:none}
-.lbl.v{fill:var(--muted);font-size:11px}
+.lbl{font-family:var(--mono);font-size:13px;fill:var(--ink);pointer-events:none}
+.lbl.v{fill:var(--muted);font-size:12px}
 .pinv{fill:var(--sheet);stroke:var(--pin);stroke-width:1.5;pointer-events:none}
 .pinv.on{fill:var(--pin)}
 .pinv.pend{fill:var(--accent);stroke:var(--accent);r:6}
@@ -1121,7 +1121,7 @@ function bomSVG(){
     let cx=0;
     cols.forEach(([w,,,key,mid])=>{ const max=Math.floor((w-10)/7.3);
       let txt=String(r[key]); if(txt.length>max) txt=txt.slice(0,max-1)+'…';
-      s+=`<text class="lbl" x="${mid?cx+w/2:cx+5}" y="${y+14}" text-anchor="${mid?'middle':'start'}">${esc(txt)}</text>`; cx+=w; });
+      s+=`<text class="lbl" style="font-size:12px" x="${mid?cx+w/2:cx+5}" y="${y+14}" text-anchor="${mid?'middle':'start'}">${esc(txt)}</text>`; cx+=w; });
   });
   return s+'</g>';
 }
@@ -1792,7 +1792,7 @@ function exportSVG(){
   const body=curWires().map(w=>wireSVG(w,true)).join('')+dotsSVG()+bomSVG()+compsSVG(CS,true);
   sel=keep;
   return `<svg xmlns="${NS}" viewBox="${x0} ${y0} ${x1-x0} ${y1-y0}" width="${x1-x0}" height="${y1-y0}">
-<style>.sym{fill:none;stroke:#000;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.sym .fill,.dot{fill:#000}.sym .thick{stroke-width:5}.sym .thin{stroke-width:var(--thin,1px)}.w{fill:none;stroke:#000;stroke-width:2}.lbl{font:12px monospace;fill:#000}.lbl.v{fill:#444;font-size:11px}.sym .pp,.pipe .w{stroke:#1f5fa8;stroke-width:4}.dot.pipe{fill:#1f5fa8}.sym .pf{fill:#1f5fa8;stroke:#1f5fa8}.bomg .bg{fill:#fff}.bt{fill:none;stroke:#000;stroke-width:1}.bt.o{stroke-width:2}.lbl.bth{font-size:11px;font-weight:bold}.lbl.xr{font-size:10px;fill:#1f5fa8}.lbl.tn{font-size:9px;fill:#555}.lbl.nm{font-weight:bold}.sym .pa,.air .w{stroke:#1a7a57;stroke-width:3}.dot.air{fill:#1a7a57}.sym .paf{fill:#1a7a57;stroke:#1a7a57}.sym .paw{fill:#fff;stroke:#1a7a57;stroke-width:2}</style>
+<style>.sym{fill:none;stroke:#000;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.sym .fill,.dot{fill:#000}.sym .thick{stroke-width:5}.sym .thin{stroke-width:var(--thin,1px)}.w{fill:none;stroke:#000;stroke-width:2}.lbl{font:13px monospace;fill:#000}.lbl.v{fill:#444;font-size:12px}.sym .pp,.pipe .w{stroke:#1f5fa8;stroke-width:4}.dot.pipe{fill:#1f5fa8}.sym .pf{fill:#1f5fa8;stroke:#1f5fa8}.bomg .bg{fill:#fff}.bt{fill:none;stroke:#000;stroke-width:1}.bt.o{stroke-width:2}.lbl.bth{font-size:12px;font-weight:bold}.lbl.xr{font-size:12px;fill:#1f5fa8}.lbl.tn{font-size:11px;fill:#555}.lbl.nm{font-weight:bold}.sym .pa,.air .w{stroke:#1a7a57;stroke-width:3}.dot.air{fill:#1a7a57}.sym .paf{fill:#1a7a57;stroke:#1a7a57}.sym .paw{fill:#fff;stroke:#1a7a57;stroke-width:2}</style>
 <rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="#fff"/>${body}</svg>`;
 }
 document.getElementById('b-io').onclick=()=>{ io.hidden=false; ioT.value=JSON.stringify(S,null,1); msg(L('Текущая схема в JSON. Можно вставить свой JSON и загрузить.','Current diagram as JSON. You can paste your own JSON and load it.')); };
