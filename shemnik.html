@@ -62,6 +62,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 290px;gap:10px}
 .tab.drop-l{box-shadow:inset 3px 0 0 var(--pin)} .tab.drop-r{box-shadow:inset -3px 0 0 var(--pin)}
 .lbl.xr{fill:var(--accent);font-size:12px}
 .lbl.tn{fill:var(--muted);font-size:11px}
+.lbl.wn{fill:var(--ink);font-size:11px}
 .lbl.nm{font-weight:600}
 .tiph{fill:var(--sheet);stroke:var(--accent);stroke-width:2;cursor:move}
 .rszh{fill:var(--sheet);stroke:var(--accent);stroke-width:2;cursor:nwse-resize}
@@ -199,6 +200,7 @@ kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-r
       <button id="b-del" title="Удалить (Del)">✕ Удалить</button>
       <button id="b-undo" title="Отменить (Ctrl+Z)">↶ Отменить</button>
       <button id="b-bom" title="Показать или скрыть перечень элементов на листе">▦ Перечень</button>
+      <button id="b-wnum" title="Показать или скрыть номера проводов">№ Провода</button>
       <button id="b-route" title="Переключить: автотрассировка с обходом элементов или простой уголок"></button>
       <button id="b-fit" title="Показать всё">⤢ Вся схема</button>
       <button id="b-lang" class="lang"></button>
@@ -813,11 +815,13 @@ function migrate(d){
   d.wires.forEach(w=>{
     if(!ID_RE.test(w.id)||wid.has(w.id)) w.id=''; else wid.add(w.id);
     w.flip=!!w.flip;
+    ['no','nm'].forEach(k=>{ if(w[k]!==undefined){ w[k]=str(w[k]).trim().slice(0,16); if(!w[k]) delete w[k]; } });
     if(w.pts!==undefined){ if(Array.isArray(w.pts)&&w.pts.every(p=>Array.isArray(p)&&p.length===2)) w.pts=w.pts.map(([x,y])=>[num(x),num(y)]); else delete w.pts; }
   });
   if(d.bom){ if(typeof d.bom!=='object') delete d.bom;
     else { d.bom={show:!!d.bom.show, sheet:d.sheets.some(s=>s.id===d.bom.sheet)?d.bom.sheet:d.sheets[0].id, x:num(d.bom.x), y:num(d.bom.y)}; } }
   if(d.route!=='simple') d.route='auto';
+  if(d.wnum!==undefined) d.wnum=!!d.wnum;
   // счётчик id: не меньше самого большого номера среди существующих id — иначе новые элементы получат дубли
   const maxN=Math.max(0,...[...d.sheets,...d.comps,...d.wires].map(o=>parseInt(String(o.id).replace(/^\D+/,''),10)||0));
   d.n=Math.max(num(d.n,1),maxN+1);
@@ -1074,6 +1078,70 @@ function compSVG(c, forExport){
   const [bx,by,bw,bh]=t.box;
   return `<g class="comp ${s?'sel':''}" data-comp="${c.id}" transform="translate(${c.x} ${c.y})"><g transform="rotate(${c.rot})">${forExport?'':t.hitd?`<path class="hit fr" d="${t.hitd}"${t.hw?` style="stroke-width:${r2(t.hw)}px"`:''}/>`:`<rect class="hit${t.frame?' fr':''}" x="${bx}" y="${by}" width="${bw}" height="${bh}"/>`}<g class="sym">${t.d}</g></g>${lbl}${pins}</g>`;
 }
+// ——— нумерация проводов: один номер на потенциал (цепь), сквозь все листы ———
+// Цепь едина через клеммы (XT на Э ↔ клемма клеммника на М), флажки линий с одним именем, питание с одним именем,
+// землю и выводы с одинаковым именем у представлений одного устройства. Номер: № листа × 100 + порядковый (101, 102… на листе 1).
+// Выданный номер хранится в проводе (w.no) и не прыгает при правке; ручной (w.nm) главнее. «Перенумеровать» — стирает w.no.
+let WNO=new Map(), KNO=new Map();   // провод → номер; ключ вывода «id:вывод» → номер
+function enetGroups(){
+  const par={}, f=k=>{ if(par[k]===undefined) par[k]=k; return par[k]===k?k:(par[k]=f(par[k])); }, uni=(a,b)=>{ par[f(a)]=f(b); };
+  const ew=S.wires.filter(w=>!pk(w.a.join(':')));
+  ew.forEach(w=>uni(w.a.join(':'),w.b.join(':')));
+  thruKeys(S.comps).forEach(([a,b])=>uni(a,b));
+  const first={}, link=(name,k)=>{ if(first[name]) uni(k,first[name]); else first[name]=k; };
+  const xtm={}; S.comps.forEach(c=>{ if(c.type==='XTM'&&c.ref&&!xtm[c.ref]) xtm[c.ref]=c; });
+  S.comps.forEach(c=>{ const t=TP(c), p0=t.pins[0]&&t.pins[0][0]; if(!p0) return;
+    if(EFLAG.has(c.type)){ if(c.val) link('F|'+c.val, c.id+':'+p0); return; }
+    if(c.type==='GND'){ link('GND', c.id+':'+p0); return; }
+    if(c.type==='VCC'){ const n=c.val||c.ref; if(n) link('V|'+n, c.id+':'+p0); return; }
+    if(c.type==='XT'){ const m=xtm[c.ref]; if(m) uni(c.id+':1', m.id+':'+xtNo(c)+'a'); return; }
+    if(c.type==='XTM') return;
+    const r=c.ref||(c.type==='RECT'?c.val:''); if(!r) return;
+    t.pins.forEach(([p])=>{ if(!pk(c.id+':'+p)) link('P|'+r+'|'+p, c.id+':'+p); }); });
+  const by=new Map(); ew.forEach(w=>{ const r=f(w.a.join(':')); if(!by.has(r)) by.set(r,[]); by.get(r).push(w); });
+  return {groups:[...by.values()], root:f, par};
+}
+function numberWires(){
+  WNO=new Map(); KNO=new Map();
+  const {groups, root, par}=enetGroups(), cmap=new Map(S.comps.map(c=>[c.id,c]));
+  const sidx=w=>sheetNo(sheetOf(cmap.get(w.a[0])));
+  const info=groups.map(ws=>{ let sh=1e9, y=1e9, x=1e9;
+    ws.forEach(w=>{ const n=sidx(w); [w.a,w.b].forEach(e=>{ const q=pinPos(cmap.get(e[0]),e[1]);
+      if(n<sh||(n===sh&&(q[1]<y||(q[1]===y&&q[0]<x)))){ sh=n; y=q[1]; x=q[0]; } }); });
+    return {ws, sh, y, x, lab:''}; }).sort((a,b)=>a.sh-b.sh||a.y-b.y||a.x-b.x);
+  const used=new Set();
+  info.forEach(g=>{ const m=g.ws.find(w=>w.nm); if(m){ g.lab=m.nm; g.man=true; used.add(m.nm); } });
+  info.forEach(g=>{ if(g.lab) return;
+    const c=[...new Set(g.ws.map(w=>w.no).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+    const k=c.find(n=>!used.has(n)); if(k){ g.lab=k; used.add(k); } });
+  info.forEach(g=>{ if(g.lab) return; let n=g.sh*100+1; while(used.has(String(n))) n++; g.lab=String(n); used.add(g.lab); });
+  info.forEach(g=>g.ws.forEach(w=>{ if(!g.man) w.no=g.lab; WNO.set(w.id,g.lab); }));
+  const rl=new Map(info.map(g=>[root(g.ws[0].a.join(':')),g.lab]));
+  Object.keys(par).forEach(k=>{ const l=rl.get(root(k)); if(l) KNO.set(k,l); });
+}
+// номер у обоих концов провода (как маркировка на наконечниках); короткий провод — один номер посередине
+function wnoSVG(ws){
+  if(S.wnum===false) return '';
+  const seen=new Set(); let o='';
+  const put=(t,x,y,vert,anc)=>{ const k=`${Math.round(x)},${Math.round(y)},${t}`; if(seen.has(k)) return; seen.add(k);
+    o+=`<text class="lbl wn" x="${x}" y="${y}" text-anchor="${anc}"${vert?` transform="rotate(-90 ${x} ${y})"`:''}>${esc(t)}</text>`; };
+  const sg=v=>Math.sign(v);
+  ws.forEach(w=>{ const t=WNO.get(w.id); if(!t) return;
+    const P=wirePts(w); if(P.length<2) return;
+    let len=0, best=0, bi=0; for(let i=1;i<P.length;i++){ const d=Math.abs(P[i][0]-P[i-1][0])+Math.abs(P[i][1]-P[i-1][1]); len+=d; if(d>best){ best=d; bi=i; } }
+    const mid=()=>{ const A=P[bi-1], B=P[bi], mx=(A[0]+B[0])/2, my=(A[1]+B[1])/2;
+      if(A[1]===B[1]) put(t,mx,my-4,false,'middle'); else put(t,mx-4,my,true,'middle'); };
+    if(len<70){ mid(); return; }
+    const NEED=14+7*t.length;   // номер должен уместиться на первом участке от вывода, иначе залезет на излом
+    const end=(A,B)=>{ const dx=sg(B[0]-A[0]), dy=sg(B[1]-A[1]);
+      if(Math.abs(B[0]-A[0])+Math.abs(B[1]-A[1])<NEED) return false;
+      if(!dy) put(t,A[0]+dx*10,A[1]-4,false,dx>0?'start':'end');
+      else put(t,A[0]-4,A[1]+dy*10,true,dy>0?'end':'start');
+      return true; };
+    const e1=end(P[0],P[1]), e2=end(P[P.length-1],P[P.length-2]);
+    if(!e1&&!e2) mid(); });
+  return o;
+}
 function wireSVG(w, forExport){
   const pts=wirePts(w).map(p=>p.join(',')).join(' ');
   const s=sel&&((sel.k==='w'&&sel.id===w.id)||(sel.k==='m'&&sel.ids.includes(w.a[0])&&sel.ids.includes(w.b[0])));
@@ -1175,16 +1243,18 @@ function render(){
   PMAP.clear();
   syncDims();
   AUTOIO = autoIO();
+  numberWires();
   ROUTES = S.route==='simple' ? null : routeAll();
   const rb=document.getElementById('b-route');
   rb.textContent = S.route==='simple' ? L('⌐ Провода: уголком','⌐ Wires: L-shape') : L('⌁ Провода: трассировка','⌁ Wires: auto-route');
   const lb=document.getElementById('b-lang'); lb.textContent=EN()?'RU · ГОСТ':'EN · ISO';
   lb.title=EN()?'Русский интерфейс и оформление по ГОСТ (2.104)':'English interface and ISO drawing standard (ISO 5457 frame, ISO 7200 title block)';
   rb.setAttribute('aria-pressed', S.route==='simple'?'false':'true');
-  gw.innerHTML = curWires().map(w=>wireSVG(w)).join('') + dotsSVG();
+  gw.innerHTML = curWires().map(w=>wireSVG(w)).join('') + dotsSVG() + wnoSVG(curWires());
   gc.innerHTML = compsSVG(curComps());
   document.getElementById('gh').innerHTML = handlesSVG();
   document.getElementById('gb').innerHTML = bomSVG();
+  document.getElementById('b-wnum').setAttribute('aria-pressed', String(S.wnum!==false));
   document.getElementById('b-bom').setAttribute('aria-pressed', String(!!(S.bom&&S.bom.show&&S.bom.sheet===S.cur)));
   renderTabs(); updatePalette();
   const st=view==='stamp';
@@ -1334,8 +1404,13 @@ function renderProps(){
       : S.route==='simple'
       ? `<div class="row" style="margin-top:8px"><button id="b-flip">${L('⌐ Сменить излом','⌐ Flip bend')}</button></div>`
       : `<p class="muted" style="margin-top:6px">${L('Путь проложен трассировщиком','Path laid by the router')}: ${wirePts(w).length-2} ${L('изл.','bends')}</p>`}
-      <p class="muted" style="margin-top:6px">${L('Тяни квадратные ручки на сегментах, чтобы сдвинуть участок. После этого путь закрепится.','Drag the square handles on segments to move a section. The path then becomes pinned.')}</p>`;
+      <p class="muted" style="margin-top:6px">${L('Тяни квадратные ручки на сегментах, чтобы сдвинуть участок. После этого путь закрепится.','Drag the square handles on segments to move a section. The path then becomes pinned.')}</p>
+      ${pk(w.a.join(':'))?'':`<div class="field" style="margin-top:10px"><label for="f-wno">${L('Номер','Number')}</label><input id="f-wno" value="${esc(w.nm||'')}" placeholder="${esc(WNO.get(w.id)||'')} · ${L('авто','auto')}" maxlength="16"></div>
+      <p class="muted">${L('Один номер на всю цепь — на всех листах, через клеммы и флажки. Свой номер или имя (L+, M) — впиши; пусто — авто.','One number per net — across sheets, terminals and line flags. Type your own number or name (L+, M); empty — auto.')}</p>`}`;
     const fb=document.getElementById('b-flip'); if(fb) fb.onclick=()=>{push(); w.flip=!w.flip; render(); save();};
+    const wn=document.getElementById('f-wno'); if(wn){ wn.addEventListener('focus',push,{once:true});
+      wn.addEventListener('change',()=>{ const v=wn.value.trim().slice(0,16), net=enetGroups().groups.find(g=>g.includes(w))||[w];
+        net.forEach(x=>{ if(v) x.nm=v; else delete x.nm; }); render(); save(); }); }
     const ub=document.getElementById('b-unpin'); if(ub) ub.onclick=()=>{push(); delete w.pts; render(); save();};
   } else {
     const s=curSheet();
@@ -1352,10 +1427,12 @@ function renderProps(){
       <div class="field"><label for="f-ssw">${L('Линия s, мм','Line s, mm')}</label><select id="f-ssw">${[0.35,0.5,0.7,1,1.4,2].map(v=>`<option value="${v}"${v===shSW(s)?' selected':''}>${fmtMM(v)}</option>`).join('')}${[0.35,0.5,0.7,1,1.4,2].includes(shSW(s))?'':`<option selected>${fmtMM(shSW(s))}</option>`}</select></div><p class="muted" style="margin-bottom:6px">${L('Сколько миллиметров детали в одной клетке сетки. По этому масштабу считаются все размеры листа. Высота цифр (со стрелками) и толщина линий тоже в миллиметрах чертежа — при любом масштабе они в той же пропорции к детали: 1 клетка = 1 мм — натуральная величина, 1:1. Линии, прямоугольники, окружности и размеры — в меню «Механика».','How many millimetres of the part one grid cell stands for. All dimensions on this sheet are computed with it. Digits (with arrows) and line thickness are in drawing millimetres too, so they keep their size relative to the part at any scale: 1 cell = 1 mm is real size, 1:1. Lines, rectangles, circles and dimensions are in the “Mechanics” menu.')}</p>`:''}
       <div class="row"><button id="b-sleft"${sheetNo(s.id)===1?' disabled':''} title="${L('Сдвинуть лист раньше','Move sheet earlier')}">${L('◀ Влево','◀ Left')}</button><button id="b-sright"${sheetNo(s.id)===S.sheets.length?' disabled':''} title="${L('Сдвинуть лист дальше','Move sheet later')}">${L('Вправо ▶','Right ▶')}</button><button id="b-sdel"${S.sheets.length<2?' disabled':''}>${L('✕ Удалить лист','✕ Delete sheet')}</button></div>
       <p class="muted" style="margin-top:4px">${L('Порядок листов можно менять и перетаскиванием вкладок.','Sheets can also be reordered by dragging the tabs.')}</p>
+      <div class="row" style="margin-top:8px"><button id="b-renum" title="${L('Номера проводов заново: лист × 100 + по порядку сверху вниз, слева направо. Ручные номера не трогает','Renumber wires: sheet × 100 + in order top to bottom, left to right. Manual numbers are kept')}">${L('№ Перенумеровать провода','№ Renumber wires')}</button></div>
       ${EN()?`<p class="muted" style="margin-top:8px">One device on different sheets — one reference designation. Select a valve, pressure switch or relay and add its second representation on another sheet. Blue links “→ sh.N” under the item lead there.</p>
       <h2 style="margin-top:14px">How to use</h2><p class="muted">Left-click on empty space — selection box: left to right selects items fully inside, right to left — everything it touches. Right button or held wheel — pan the drawing, <kbd>Ctrl+A</kbd> — select all on the sheet.</p><p class="muted" style="margin-top:6px">Add an item with a button above and drag it. Wire: drag from pin to pin, or tap a pin, then the second one. <kbd>R</kbd> rotate, <kbd>Del</kbd> delete, <kbd>F</kbd> flip wire bend, <kbd>Ctrl+Z</kbd> undo.</p><p class="muted" style="margin-top:6px">Blue pins are hydraulics: filter, valve, ports of the valve and pressure switch. They connect only with a pipe.</p><p class="muted" style="margin-top:6px">Auto-routing goes around items and keeps different nets off one line. The “Wires” button switches to a simple L-shape.</p>`
       :`<p class="muted" style="margin-top:8px">Одно устройство на разных листах — одно позиционное обозначение. Выбери клапан, прессостат или реле и добавь его второе представление на другой лист. Синие ссылки «→ л.N» под элементом ведут туда.</p>
       <h2 style="margin-top:14px">Как пользоваться</h2><p class="muted">ЛКМ по пустому месту — рамка: слева направо выделяет целиком попавшие элементы, справа налево — все задетые. ПКМ или зажатое колесо — двигать чертёж, <kbd>Ctrl+A</kbd> — выделить всё на листе.</p><p class="muted" style="margin-top:6px">Добавь элемент кнопкой сверху и перетащи его. Провод: тяни от вывода к выводу или тапни вывод, потом второй. <kbd>R</kbd> поворот, <kbd>Del</kbd> удалить, <kbd>F</kbd> излом провода, <kbd>Ctrl+Z</kbd> отмена.</p><p class="muted" style="margin-top:6px">Синие выводы — гидравлика: фильтр, кран, порты клапана и прессостата. Их можно соединять только трубой.</p><p class="muted" style="margin-top:6px">Трассировка сама обходит элементы и не пускает разные цепи по одной линии. Кнопка «Провода» переключает на простой уголок.</p>`}`;
+    document.getElementById('b-renum').onclick=()=>{ push(); S.wires.forEach(w=>{ delete w.no; }); render(); save(); toast(L('Провода перенумерованы','Wires renumbered')); };
     const n=document.getElementById('f-sname');
     n.addEventListener('focus',push,{once:true});
     n.addEventListener('input',()=>{ s.name=n.value; renderTabs(); save(); });
@@ -1489,7 +1566,8 @@ function nets(){
     const g=cs.find(([c])=>c.type==='GND'), v=cs.find(([c])=>c.type==='VCC');
     const src=cs.find(([c])=>c.type==='HIN'), fl=cs.find(([c])=>EFLAG.has(c.type)&&c.val);
     const pa=cs.find(([c])=>c.type==='PIN');
-    const name = h==='n'?(pa?(pa[0].val||pa[0].ref):'P'+(j++)): h?(src?(src[0].val||src[0].ref):'L'+(j++)): fl?fl[0].val: g?'GND': v?(v[0].val||v[0].ref): 'N'+(i++);
+    const no=!h&&m.map(k=>KNO.get(k)).find(Boolean), tag=fl?fl[0].val: g?'GND': v?(v[0].val||v[0].ref): '';
+    const name = h==='n'?(pa?(pa[0].val||pa[0].ref):'P'+(j++)): h?(src?(src[0].val||src[0].ref):'L'+(j++)): no?(tag&&tag!==no?no+' '+tag:no): tag||'N'+(i++);
     const mem0 = cs.filter(([c])=>c.type!=='GND'&&c.type!=='VCC'&&!EFLAG.has(c.type)).map(([c,p])=>(c.ref||c.val)+(c.type==='XT'||c.type==='XTM'?':':'.')+pinLabel(c,p)); const members=[...new Set(mem0)].sort();
     return {name, members, h};
   }).sort((a,b)=>a.name.localeCompare(b.name,LANG,{numeric:true}));
@@ -1769,6 +1847,7 @@ document.getElementById('b-del').onclick=delSel;
 document.getElementById('b-undo').onclick=undo;
 document.getElementById('b-fit').onclick=fit;
 // перечень общий на проект; стоит на одном листе — на том, где его включили
+document.getElementById('b-wnum').onclick=()=>{ push(); S.wnum=S.wnum===false; render(); save(); };
 document.getElementById('b-bom').onclick=()=>{ push();
   if(S.bom&&S.bom.sheet===S.cur) S.bom.show=!S.bom.show;
   else { const CS=curComps(); let x1=0,y0=0; if(CS.length){ x1=-1e9; y0=1e9; CS.forEach(c=>{x1=Math.max(x1,c.x);y0=Math.min(y0,c.y);}); }
@@ -1792,10 +1871,10 @@ function sheetBounds(){
 function exportSVG(){
   const [x0,y0,x1,y1]=sheetBounds(), CS=curComps();
   const keep=sel; sel=null;
-  const body=curWires().map(w=>wireSVG(w,true)).join('')+dotsSVG()+bomSVG()+compsSVG(CS,true);
+  const body=curWires().map(w=>wireSVG(w,true)).join('')+dotsSVG()+wnoSVG(curWires())+bomSVG()+compsSVG(CS,true);
   sel=keep;
   return `<svg xmlns="${NS}" viewBox="${x0} ${y0} ${x1-x0} ${y1-y0}" width="${x1-x0}" height="${y1-y0}">
-<style>.sym{fill:none;stroke:#000;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.sym .fill,.dot{fill:#000}.sym .thick{stroke-width:5}.sym .thin{stroke-width:var(--thin,1px)}.w{fill:none;stroke:#000;stroke-width:2}.lbl{font:13px monospace;fill:#000}.lbl.v{fill:#444;font-size:12px}.sym .pp,.pipe .w{stroke:#1f5fa8;stroke-width:4}.dot.pipe{fill:#1f5fa8}.sym .pf{fill:#1f5fa8;stroke:#1f5fa8}.bomg .bg{fill:#fff}.bt{fill:none;stroke:#000;stroke-width:1}.bt.o{stroke-width:2}.lbl.bth{font-size:12px;font-weight:bold}.lbl.xr{font-size:12px;fill:#1f5fa8}.lbl.tn{font-size:11px;fill:#555}.lbl.nm{font-weight:bold}.sym .pa,.air .w{stroke:#1a7a57;stroke-width:3}.dot.air{fill:#1a7a57}.sym .paf{fill:#1a7a57;stroke:#1a7a57}.sym .paw{fill:#fff;stroke:#1a7a57;stroke-width:2}</style>
+<style>.sym{fill:none;stroke:#000;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.sym .fill,.dot{fill:#000}.sym .thick{stroke-width:5}.sym .thin{stroke-width:var(--thin,1px)}.w{fill:none;stroke:#000;stroke-width:2}.lbl{font:13px monospace;fill:#000}.lbl.v{fill:#444;font-size:12px}.sym .pp,.pipe .w{stroke:#1f5fa8;stroke-width:4}.dot.pipe{fill:#1f5fa8}.sym .pf{fill:#1f5fa8;stroke:#1f5fa8}.bomg .bg{fill:#fff}.bt{fill:none;stroke:#000;stroke-width:1}.bt.o{stroke-width:2}.lbl.bth{font-size:12px;font-weight:bold}.lbl.xr{font-size:12px;fill:#1f5fa8}.lbl.tn{font-size:11px;fill:#555}.lbl.wn{font-size:11px}.lbl.nm{font-weight:bold}.sym .pa,.air .w{stroke:#1a7a57;stroke-width:3}.dot.air{fill:#1a7a57}.sym .paf{fill:#1a7a57;stroke:#1a7a57}.sym .paw{fill:#fff;stroke:#1a7a57;stroke-width:2}</style>
 <rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="#fff"/>${body}</svg>`;
 }
 document.getElementById('b-io').onclick=()=>{ io.hidden=false; ioT.value=JSON.stringify(S,null,1); msg(L('Текущая схема в JSON. Можно вставить свой JSON и загрузить.','Current diagram as JSON. You can paste your own JSON and load it.')); };
@@ -2258,7 +2337,7 @@ document.addEventListener('drop',async e=>{ const f=e.dataTransfer?.files?.[0]; 
 const STATIC_EN={'Схемник':'Shemnik','☰ Файл ▾':'☰ File ▾','📄 Новая схема':'📄 New diagram','📂 Открыть…':'📂 Open…','💾 Сохранить':'💾 Save',
   '💾 Сохранить как…':'💾 Save as…','🖨 Печатный вид':'🖨 Print view','все листы':'all sheets','текущий лист':'current sheet',
   '⬇ Перечень элементов':'⬇ Parts list','⬇ Теги PLC для TIA':'⬇ PLC tags for TIA','⇄ JSON, импорт, пример…':'⇄ JSON, import, sample…',
-  '⟳ Повернуть':'⟳ Rotate','✕ Удалить':'✕ Delete','↶ Отменить':'↶ Undo','▦ Перечень':'▦ Parts list','⤢ Вся схема':'⤢ Fit all',
+  '⟳ Повернуть':'⟳ Rotate','✕ Удалить':'✕ Delete','↶ Отменить':'↶ Undo','▦ Перечень':'▦ Parts list','№ Провода':'№ Wires','Показать или скрыть номера проводов':'Show or hide wire numbers','⤢ Вся схема':'⤢ Fit all',
   'ЛКМ по пустому — рамка выделения · ПКМ или колесо зажатым — двигать чертёж · колесо — масштаб · от вывода к выводу — провод':'Left-drag on empty — selection box · right button or held wheel — pan · wheel — zoom · pin to pin — wire',
   'Экспорт / импорт':'Export / import','Перечень CSV':'Parts list CSV','Теги PLC (TIA)':'PLC tags (TIA)','Копировать':'Copy',
   'Загрузить JSON из поля':'Load JSON from field','Новая схема':'New diagram','Пример':'Sample','Закрыть':'Close',
