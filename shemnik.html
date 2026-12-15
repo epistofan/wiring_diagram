@@ -1014,6 +1014,7 @@ function boxHits([x0,y0,x1,y1], cross){
 function moveIds(ids,dx,dy){ const set=new Set(ids);
   ids.forEach(id=>{ const c=comp(id); if(c){ c.x+=dx; c.y+=dy; } });
   S.wires.forEach(w=>{ if(w.pts&&set.has(w.a[0])&&set.has(w.b[0])) w.pts=w.pts.map(([x,y])=>[x+dx,y+dy]); }); }
+const xrStack=(x,head,ref)=>`<tspan x="${x}">${esc(head)}</tspan><tspan x="${x}" dy="14">→ ${esc(ref)}</tspan>`;
 function compSVG(c, forExport){
   const t=TP(c), s=isSel(c.id);
   const conn = new Set(); S.wires.forEach(w=>{conn.add(w.a.join(':'));conn.add(w.b.join(':'));});
@@ -1036,18 +1037,20 @@ function compSVG(c, forExport){
     const items=[];
     if((c.io||isAutoIO(c))&&ioAddr(c)) items.push(['%'+ioAddr(c), null]);
     if(c.ref) S.comps.forEach(o=>{ if(o.id!==c.id&&o.ref===c.ref&&!BOM_SKIP.has(o.type)&&!(CT.has(c.type)&&CT.has(o.type))&&!(c.type==='XT'&&o.type==='XT')){   // у контакта — ссылка на катушку, не на соседние контакты; у клеммы — на клеммник
-      const txt=repLabel(o)+' → '+xrefTo(o); if(!items.some(it=>it[0]===txt)) items.push([txt, o.id]); } });
-    items.slice(0,4).forEach(([txt,oid],k)=>{
+      const txt=repLabel(o)+' → '+xrefTo(o); if(!items.some(it=>it[0]===txt)) items.push([txt, o.id, repLabel(o), xrefTo(o)]); } });
+    let dy=0;   // ссылка — в столбик: «что» сверху, «→ лист/зона» под ним
+    items.slice(0,4).forEach(([txt,oid,head,ref])=>{
       const side=t.lx!==undefined;
-      const [x,y,anc] = vert ? [-18, 26+k*12, 'end']
-        : side ? [t.lx, (t.k==='Г'&&t.vy!==undefined ? t.vy+14 : 18)+k*12, 'start'] : [0, (t.vb||32)+14+k*12, 'middle'];
-      lbl+=`<text class="lbl xr${oid?' go':''}"${oid&&!forExport?` data-xref="${oid}"`:''} x="${x}" y="${y}" text-anchor="${anc}">${esc(txt)}</text>`; });
+      const [x,y,anc] = vert ? [-18, 26+dy, 'end']
+        : side ? [t.lx, (t.k==='Г'&&t.vy!==undefined ? t.vy+14 : 18)+dy, 'start'] : [0, (t.vb||32)+14+dy, 'middle'];
+      lbl+=`<text class="lbl xr${oid?' go':''}"${oid&&!forExport?` data-xref="${oid}"`:''} x="${x}" y="${y}" text-anchor="${anc}">${oid?xrStack(x,head,ref):esc(txt)}</text>`;
+      dy+=oid?27:13; });
   }
   // флажок линии: где ещё есть флажки с тем же именем на других листах
   if(EFLAG.has(c.type)&&c.val){
     S.comps.filter(o=>o.id!==c.id&&EFLAG.has(o.type)&&o.val===c.val&&sheetOf(o)!==sheetOf(c)).slice(0,3).forEach((o,k)=>{
-      const [x,y,anc]=vert?[-18,18+k*12,'end']:[t.lv[0],22+k*12,'start'];
-      lbl+=`<text class="lbl xr go"${forExport?'':` data-xref="${o.id}"`} x="${x}" y="${y}" text-anchor="${anc}">${o.type==='EIN'?L('ввод','in'):L('выход','out')} → ${xrefTo(o)}</text>`; });
+      const [x,y,anc]=vert?[-18,18+k*27,'end']:[t.lv[0],22+k*27,'start'];
+      lbl+=`<text class="lbl xr go"${forExport?'':` data-xref="${o.id}"`} x="${x}" y="${y}" text-anchor="${anc}">${xrStack(x,o.type==='EIN'?L('ввод','in'):L('выход','out'),xrefTo(o))}</text>`; });
   }
   // номера выводов у контактов и катушки реле — как на реальной схеме
   if(t.tnTop) t.pins.forEach(([p,px,py])=>{ const [x,y]=rp(px+3,py+12,c.rot);
